@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物販在庫管理 AI Webアプリ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 印刷用スタイル（A4横向き・手書き用空行付き） */
+        @media print {
+            @page {
+                size: A4 landscape;
+                margin: 8mm;
+            }
+            body {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                font-size: 9pt !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-table-row {
+                display: table-row !important;
+            }
+            .print-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                font-size: 8pt !important;
+            }
+            th, td {
+                border: 1px solid #334155 !important;
+                padding: 4px 5px !important;
+                color: #000000 !important;
+            }
+            th {
+                background-color: #e2e8f0 !important;
+                font-weight: 700 !important;
+            }
+            .blank-handwrite-row td {
+                height: 26px !important;
+            }
+        }
+        .print-only {
+            display: none;
+        }
+        .print-table-row {
+            display: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen antialiased">
+
+    <!-- トースト通知コンテナ -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 no-print pointer-events-none"></div>
+
+    <!-- 確認モーダル（alert/confirm代替） -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm no-print p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 border border-slate-200">
+            <h3 id="confirm-title" class="text-lg font-bold text-slate-900 mb-2">確認</h3>
+            <p id="confirm-message" class="text-sm text-slate-600 mb-6">この操作を実行してもよろしいですか？</p>
+            <div class="flex justify-end gap-3">
+                <button id="confirm-cancel-btn" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">キャンセル</button>
+                <button id="confirm-ok-btn" class="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">削除する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- メインコンテナ -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 print-container">
+
+        <!-- 印刷時のみ表示されるヘッダー -->
+        <div class="print-only mb-4">
+            <div class="flex justify-between items-end border-b-2 border-slate-800 pb-2">
+                <div>
+                    <h1 class="text-xl font-bold text-slate-900">物販在庫管理表</h1>
+                    <p class="text-xs text-slate-600 mt-1">※手書き追記用空行を含みます。印刷日: <span id="print-date"></span></p>
+                </div>
+                <div class="text-right text-xs" id="print-summary-text"></div>
+            </div>
+        </div>
+
+        <!-- ヘッダー（画面用） -->
+        <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 no-print">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                    <i data-lucide="package-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">物販在庫管理 AI</h1>
+                    <p class="text-xs sm:text-sm text-slate-500">画像から自動入力・利益自動計算・A4横向き印刷対応</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openItemModal()" class="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition active:scale-95">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    新規登録
+                </button>
+                <button onclick="exportCSV()" class="inline-flex items-center gap-2 px-3.5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-sm font-medium rounded-xl shadow-sm transition">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    CSV出力
+                </button>
+                <button onclick="handlePrint()" class="inline-flex items-center gap-2 px-3.5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-sm font-medium rounded-xl shadow-sm transition">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    印刷用レイアウトで印刷
+                </button>
+            </div>
+        </header>
+
+        <!-- サマリーダッシュボード -->
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 no-print">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-medium text-slate-500">総仕入額</span>
+                    <i data-lucide="shopping-bag" class="w-4 h-4 text-slate-400"></i>
+                </div>
+                <div id="sum-cost" class="text-lg sm:text-xl font-bold text-slate-900">¥0</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-medium text-slate-500">総売上額</span>
+                    <i data-lucide="trending-up" class="w-4 h-4 text-blue-500"></i>
+                </div>
+                <div id="sum-sale" class="text-lg sm:text-xl font-bold text-slate-900">¥0</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-emerald-200/80 bg-emerald-50/30 shadow-sm col-span-2 lg:col-span-1">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold text-emerald-700">総利益</span>
+                    <i data-lucide="wallet" class="w-4 h-4 text-emerald-600"></i>
+                </div>
+                <div id="sum-profit" class="text-lg sm:text-xl font-bold text-emerald-700">¥0</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-medium text-slate-500">在庫件数</span>
+                    <i data-lucide="boxes" class="w-4 h-4 text-amber-500"></i>
+                </div>
+                <div id="count-stock" class="text-lg sm:text-xl font-bold text-slate-900">0 <span class="text-xs font-normal text-slate-500">件</span></div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-medium text-slate-500">売却済件数</span>
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-indigo-500"></i>
+                </div>
+                <div id="count-sold" class="text-lg sm:text-xl font-bold text-slate-900">0 <span class="text-xs font-normal text-slate-500">件</span></div>
+            </div>
+        </section>
+
+        <!-- タブ切り替え（在庫一覧 / AI画像登録 / 月次集計） -->
+        <div class="flex items-center gap-1 bg-slate-200/70 p-1 rounded-xl w-fit mb-5 no-print">
+            <button onclick="switchTab('list')" id="tab-list" class="tab-btn px-4 py-2 text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition">
+                在庫管理表
+            </button>
+            <button onclick="switchTab('ai')" id="tab-ai" class="tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i>
+                AI画像読み取り
+            </button>
+            <button onclick="switchTab('monthly')" id="tab-monthly" class="tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition">
+                月次集計
+            </button>
+        </div>
+
+        <!-- タブ1：AI画像読み取り自動入力パネル -->
+        <section id="panel-ai" class="hidden no-print mb-6">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+                <div class="flex items-start justify-between mb-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="sparkles" class="w-5 h-5 text-indigo-600"></i>
+                            AIで画像から自動入力
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                            レシート、商品の写真、メルカリ・ヤフオクの取引画面スクショを添付すると、Gemini AIが自動で項目を抽出します。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                    <!-- ドロップゾーン -->
+                    <div id="drop-zone" class="relative border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-2xl p-6 text-center transition cursor-pointer bg-slate-50/70">
+                        <input type="file" id="ai-image-input" accept="image/*" class="hidden">
+                        <div id="upload-placeholder" class="flex flex-col items-center justify-center py-4">
+                            <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
+                                <i data-lucide="image-plus" class="w-6 h-6"></i>
+                            </div>
+                            <p class="text-sm font-semibold text-slate-700">画像をドラッグ＆ドロップ、またはクリックして選択</p>
+                            <p class="text-xs text-slate-400 mt-1">PNG, JPG, WebP（スマホのカメラ撮影も可）</p>
+                        </div>
+                        <div id="upload-preview-wrap" class="hidden flex-col items-center">
+                            <img id="upload-preview-img" src="" alt="プレビュー" class="max-h-64 rounded-xl shadow-sm border border-slate-200 object-contain mb-3">
+                            <button type="button" onclick="clearSelectedImage(event)" class="text-xs font-medium text-rose-600 hover:text-rose-700 inline-flex items-center gap-1">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> 画像を変更・削除
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 解析ボタン & ステータス -->
+                    <div class="flex flex-col justify-between h-full bg-slate-50 rounded-2xl p-5 border border-slate-200/80">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-800 mb-2">抽出される項目</h3>
+                            <ul class="text-xs text-slate-600 space-y-1.5 mb-5">
+                                <li class="flex items-center gap-2"><i data-lucide="check" class="w-3.5 h-3.5 text-emerald-500"></i> 商品名・仕入日または販売日</li>
+                                <li class="flex items-center gap-2"><i data-lucide="check" class="w-3.5 h-3.5 text-emerald-500"></i> 仕入額（レシート等の場合）・販売額（取引画面の場合）</li>
+                                <li class="flex items-center gap-2"><i data-lucide="check" class="w-3.5 h-3.5 text-emerald-500"></i> 販売手数料・送料・仕入先/販売先（メルカリ/ヤフオク等）</li>
+                                <li class="flex items-center gap-2"><i data-lucide="check" class="w-3.5 h-3.5 text-emerald-500"></i> 保管場所や状態のメモ候補</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <button id="ai-analyze-btn" onclick="analyzeImageWithAI()" disabled class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                                <span id="ai-btn-text">AIで画像から自動入力</span>
+                            </button>
+                            <p id="ai-status-text" class="text-xs text-slate-500 mt-2 text-center">まずは画像を選択してください</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- タブ2：在庫管理テーブル（印刷時は常に表示） -->
+        <section id="panel-list" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-container">
+            <!-- フィルタ・検索バー -->
+            <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+                <div class="relative flex-1 max-w-md">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="search-input" oninput="renderAll()" placeholder="管理番号・商品名・メモで検索..." class="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition">
+                </div>
+                <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                    <select id="status-filter" onchange="renderAll()" class="text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option value="all">すべてのステータス</option>
+                        <option value="出品前">出品前</option>
+                        <option value="出品中">出品中</option>
+                        <option value="売却済">売却済</option>
+                        <option value="発送済">発送済</option>
+                        <option value="保留">保留</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- テーブル本体 -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse whitespace-nowrap">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                            <th class="px-3 py-3">管理番号</th>
+                            <th class="px-3 py-3">ステータス</th>
+                            <th class="px-3 py-3 min-w-[160px]">商品名</th>
+                            <th class="px-3 py-3">仕入日</th>
+                            <th class="px-3 py-3">仕入先</th>
+                            <th class="px-3 py-3 text-right">仕入額</th>
+                            <th class="px-3 py-3">販売先</th>
+                            <th class="px-3 py-3">販売日</th>
+                            <th class="px-3 py-3 text-right">販売額</th>
+                            <th class="px-3 py-3 text-right">手数料</th>
+                            <th class="px-3 py-3 text-right">送料</th>
+                            <th class="px-3 py-3 text-right">その他経費</th>
+                            <th class="px-3 py-3 text-right">利益</th>
+                            <th class="px-3 py-3 text-right">利益率</th>
+                            <th class="px-3 py-3 min-w-[140px]">保管場所・メモ</th>
+                            <th class="px-3 py-3 text-center no-print">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inventory-tbody" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                        <!-- JavaScriptで動的に描画 -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="empty-state" class="hidden py-12 text-center no-print">
+                <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="inbox" class="w-6 h-6"></i>
+                </div>
+                <p class="text-sm font-medium text-slate-600">該当する在庫データがありません</p>
+                <p class="text-xs text-slate-400 mt-1">「新規登録」または「AI画像読み取り」から追加できます</p>
+            </div>
+        </section>
+
+        <!-- タブ3：月次集計ダッシュボード -->
+        <section id="panel-monthly" class="hidden no-print">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-200">
+                    <h2 class="text-base font-bold text-slate-900">月次売上・利益集計</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">販売日（未設定の場合は仕入日）の年月ごとに集計しています。</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse whitespace-nowrap">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                                <th class="px-4 py-3">年月</th>
+                                <th class="px-4 py-3 text-right">件数</th>
+                                <th class="px-4 py-3 text-right">仕入額合計</th>
+                                <th class="px-4 py-3 text-right">売上額合計</th>
+                                <th class="px-4 py-3 text-right">経費合計（手数料・送料等）</th>
+                                <th class="px-4 py-3 text-right">利益合計</th>
+                                <th class="px-4 py-3 text-right">平均利益率</th>
+                            </tr>
+                        </thead>
+                        <tbody id="monthly-tbody" class="divide-y divide-slate-100 text-sm">
+                            <!-- JavaScriptで動的に描画 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- 新規登録 / 編集モーダル -->
+    <div id="item-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm no-print p-3 sm:p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full my-auto border border-slate-200 overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <h2 id="modal-title" class="text-base sm:text-lg font-bold text-slate-900">在庫を登録</h2>
+                <button onclick="closeItemModal()" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/70 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="item-form" onsubmit="saveItem(event)" class="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+                <input type="hidden" id="field-doc-id">
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">管理番号</label>
+                        <input type="text" id="field-code" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">商品名 <span class="text-rose-500">*</span></label>
+                        <input type="text" id="field-name" required placeholder="例：ソニー ワイヤレスイヤホン WF-1000XM5" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ステータス</label>
+                        <select id="field-status" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            <option value="出品前">出品前</option>
+                            <option value="出品中">出品中</option>
+                            <option value="売却済">売却済</option>
+                            <option value="発送済">発送済</option>
+                            <option value="保留">保留</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">仕入日</label>
+                        <input type="date" id="field-purchase-date" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">仕入先</label>
+                        <input type="text" id="field-source" placeholder="例：ハードオフ、メルカリ" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">仕入額（円）</label>
+                        <input type="number" id="field-cost" min="0" value="0" oninput="updateLiveProfitPreview()" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-right">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">販売先</label>
+                        <select id="field-platform" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            <option value="">未選択</option>
+                            <option value="メルカリ">メルカリ</option>
+                            <option value="ヤフオク">ヤフオク</option>
+                            <option value="その他">その他</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">販売日</label>
+                        <input type="date" id="field-sale-date" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">販売額（円）</label>
+                        <input type="number" id="field-sale" min="0" value="0" oninput="updateLiveProfitPreview()" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-right">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">販売手数料（円）</label>
+                        <input type="number" id="field-fee" min="0" value="0" oninput="updateLiveProfitPreview()" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-right">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">送料（円）</label>
+                        <input type="number" id="field-shipping" min="0" value="0" oninput="updateLiveProfitPreview()" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-right">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">その他経費（円）</label>
+                        <input type="number" id="field-other-cost" min="0" value="0" oninput="updateLiveProfitPreview()" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-right">
+                    </div>
+                </div>
+
+                <!-- リアルタイム利益プレビュー -->
+                <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-600">見込み・確定利益（自動計算）</span>
+                    <div class="text-right">
+                        <span id="live-profit-val" class="text-base font-bold text-slate-900">¥0</span>
+                        <span id="live-margin-val" class="text-xs font-medium text-slate-500 ml-2">(0.0%)</span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">保管場所・メモ</label>
+                    <textarea id="field-notes" rows="2" placeholder="例：箱A-2、付属品完備、美品" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"></textarea>
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-between">
+                    <button type="button" id="modal-delete-btn" onclick="requestDeleteCurrentItem()" class="hidden px-4 py-2 text-sm font-medium text-rose-600 hover:bg-rose-50 rounded-xl transition">
+                        削除する
+                    </button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeItemModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">キャンセル</button>
+                        <button type="submit" id="save-item-btn" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                            在庫に追加・保存
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Firebase & アプリケーションロジック -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // グローバル変数
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let inventoryItems = [];
+        let selectedImageBase64 = null;
+        let selectedImageMime = "image/jpeg";
+        let pendingDeleteId = null;
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'buppan-inventory-app';
+        const collectionName = 'inventory_items';
+
+        // 初期化
+        async function initApp() {
+            lucide.createIcons();
+            setupDragAndDrop();
+
+            try {
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(auth);
+                        currentUser = cred.user;
+                    }
+                    subscribeToInventory();
+                } else {
+                    // 環境変数がない場合のフォールバック（インメモリ＋サンプルデータ）
+                    loadFallbackSampleData();
+                }
+            } catch (err) {
+                console.error("初期化エラー:", err);
+                showToast("データ接続に問題が発生したため、一時モードで動作します。", "error");
+                loadFallbackSampleData();
+            }
+        }
+
+        function getCollectionRef() {
+            return collection(db, 'artifacts', appId, 'users', currentUser.uid, collectionName);
+        }
+
+        // Firestoreリアルタイム購読
+        async function subscribeToInventory() {
+            if (!currentUser || !db) return;
+            const colRef = getCollectionRef();
+
+            // 初回起動時に空ならサンプルデータを2件投入
+            try {
+                const snap = await getDocs(colRef);
+                if (snap.empty) {
+                    const samples = getSampleItems();
+                    for (const item of samples) {
+                        await addDoc(colRef, item);
+                    }
+                }
+            } catch (e) {
+                console.error("サンプルデータ投入エラー:", e);
+            }
+
+            onSnapshot(colRef, (snapshot) => {
+                inventoryItems = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                inventoryItems.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+                renderAll();
+            }, (error) => {
+                console.error("データ同期エラー:", error);
+                showToast("データの読み込みに失敗しました。", "error");
+            });
+        }
+
+        function getSampleItems() {
+            return [
+                {
+                    code: "ITEM-001",
+                    status: "売却済",
+                    name: "ソニー ワイヤレスイヤホン WF-1000XM4",
+                    purchaseDate: "2026-12-05",
+                    source: "ハードオフ",
+                    cost: 12000,
+                    platform: "メルカリ",
+                    saleDate: "2026-12-12",
+                    sale: 19800,
+                    fee: 1980,
+                    shipping: 520,
+                    otherCost: 100,
+                    notes: "美品・箱あり・保管場所A-1"
+                },
+                {
+                    code: "ITEM-002",
+                    status: "出品中",
+                    name: "Nintendo Switch Proコントローラー",
+                    purchaseDate: "2026-12-15",
+                    source: "ブックオフ",
+                    cost: 4500,
+                    platform: "ヤフオク",
+                    saleDate: "",
+                    sale: 0,
+                    fee: 0,
+                    shipping: 0,
+                    otherCost: 0,
+                    notes: "動作確認済・ケーブル付・保管場所B-2"
+                }
+            ];
+        }
+
+        function loadFallbackSampleData() {
+            inventoryItems = getSampleItems().map((item, idx) => ({ id: `local-${idx + 1}`, ...item }));
+            renderAll();
+        }
+
+        // 利益計算ヘルパー
+        function calcProfit(item) {
+            const sale = Number(item.sale) || 0;
+            const cost = Number(item.cost) || 0;
+            const fee = Number(item.fee) || 0;
+            const shipping = Number(item.shipping) || 0;
+            const other = Number(item.otherCost) || 0;
+            const profit = sale - cost - fee - shipping - other;
+            const margin = sale > 0 ? (profit / sale) * 100 : 0;
+            return { profit, margin };
+        }
+
+        function formatYen(num) {
+            return '¥' + (Number(num) || 0).toLocaleString('ja-JP');
+        }
+
+        // ステータスバッジスタイル
+        function getStatusBadge(status) {
+            const styles = {
+                '出品前': 'bg-slate-100 text-slate-700',
+                '出品中': 'bg-amber-100 text-amber-800',
+                '売却済': 'bg-emerald-100 text-emerald-800',
+                '発送済': 'bg-indigo-100 text-indigo-800',
+                '保留': 'bg-rose-100 text-rose-800'
+            };
+            return styles[status] || 'bg-slate-100 text-slate-700';
+        }
+
+        // 全体再描画
+        window.renderAll = function () {
+            renderSummary();
+            renderTable();
+            renderMonthly();
+            lucide.createIcons();
+        };
+
+        function renderSummary() {
+            let totalCost = 0;
+            let totalSale = 0;
+            let totalProfit = 0;
+            let stockCount = 0;
+            let soldCount = 0;
+
+            inventoryItems.forEach(item => {
+                totalCost += Number(item.cost) || 0;
+                totalSale += Number(item.sale) || 0;
+                if (item.status === '売却済' || item.status === '発送済') {
+                    soldCount++;
+                    totalProfit += calcProfit(item).profit;
+                } else {
+                    stockCount++;
+                }
+            });
+
+            document.getElementById('sum-cost').textContent = formatYen(totalCost);
+            document.getElementById('sum-sale').textContent = formatYen(totalSale);
+            const profitEl = document.getElementById('sum-profit');
+            profitEl.textContent = formatYen(totalProfit);
+            profitEl.className = `text-lg sm:text-xl font-bold ${totalProfit < 0 ? 'text-rose-600' : 'text-emerald-700'}`;
+            document.getElementById('count-stock').innerHTML = `${stockCount} <span class="text-xs font-normal text-slate-500">件</span>`;
+            document.getElementById('count-sold').innerHTML = `${soldCount} <span class="text-xs font-normal text-slate-500">件</span>`;
+
+            // 印刷用サマリー
+            document.getElementById('print-summary-text').textContent =
+                `総仕入: ${formatYen(totalCost)} / 総売上: ${formatYen(totalSale)} / 総利益: ${formatYen(totalProfit)} / 在庫: ${stockCount}件 / 売却済: ${soldCount}件`;
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('inventory-tbody');
+            const emptyState = document.getElementById('empty-state');
+            const search = (document.getElementById('search-input').value || '').trim().toLowerCase();
+            const statusFilter = document.getElementById('status-filter').value;
+
+            const filtered = inventoryItems.filter(item => {
+                const matchStatus = statusFilter === 'all' || item.status === statusFilter;
+                const text = `${item.code || ''} ${item.name || ''} ${item.source || ''} ${item.platform || ''} ${item.notes || ''}`.toLowerCase();
+                const matchSearch = !search || text.includes(search);
+                return matchStatus && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                tbody.innerHTML = filtered.map(item => {
+                    const { profit, margin } = calcProfit(item);
+                    const hasSale = (Number(item.sale) || 0) > 0;
+                    const profitColor = !hasSale ? 'text-slate-400' : (profit >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold');
+                    return `
+                        <tr onclick="openEditModal('${item.id}')" class="hover:bg-indigo-50/40 cursor-pointer transition">
+                            <td class="px-3 py-2.5 font-mono text-xs font-medium text-slate-700">${escapeHtml(item.code || '')}</td>
+                            <td class="px-3 py-2.5">
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${getStatusBadge(item.status)}">${escapeHtml(item.status || '')}</span>
+                            </td>
+                            <td class="px-3 py-2.5 font-medium text-slate-900">${escapeHtml(item.name || '')}</td>
+                            <td class="px-3 py-2.5 text-slate-600">${escapeHtml(item.purchaseDate || '')}</td>
+                            <td class="px-3 py-2.5 text-slate-600">${escapeHtml(item.source || '')}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums">${formatYen(item.cost)}</td>
+                            <td class="px-3 py-2.5 text-slate-600">${escapeHtml(item.platform || '')}</td>
+                            <td class="px-3 py-2.5 text-slate-600">${escapeHtml(item.saleDate || '')}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums">${hasSale ? formatYen(item.sale) : '-'}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">${Number(item.fee) > 0 ? formatYen(item.fee) : '-'}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">${Number(item.shipping) > 0 ? formatYen(item.shipping) : '-'}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">${Number(item.otherCost) > 0 ? formatYen(item.otherCost) : '-'}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums ${profitColor}">${hasSale ? formatYen(profit) : '-'}</td>
+                            <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">${hasSale ? margin.toFixed(1) + '%' : '-'}</td>
+                            <td class="px-3 py-2.5 text-slate-500 max-w-[200px] truncate">${escapeHtml(item.notes || '')}</td>
+                            <td class="px-3 py-2.5 text-center no-print" onclick="event.stopPropagation()">
+                                <button onclick="openEditModal('${item.id}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition" title="編集">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="confirmDelete('${item.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition" title="削除">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            // 印刷時のみ表示する手書き追記用の空行（8行）
+            let blankRows = '';
+            for (let i = 0; i < 8; i++) {
+                blankRows += `<tr class="print-table-row blank-handwrite-row">
+                    <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                    <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                </tr>`;
+            }
+            tbody.innerHTML += blankRows;
+        }
+
+        function renderMonthly() {
+            const tbody = document.getElementById('monthly-tbody');
+            const map = {};
+
+            inventoryItems.forEach(item => {
+                const dateStr = item.saleDate || item.purchaseDate || '';
+                const ym = dateStr ? dateStr.slice(0, 7) : '日付未設定';
+                if (!map[ym]) {
+                    map[ym] = { count: 0, cost: 0, sale: 0, expense: 0, profit: 0 };
+                }
+                const cost = Number(item.cost) || 0;
+                const sale = Number(item.sale) || 0;
+                const expense = (Number(item.fee) || 0) + (Number(item.shipping) || 0) + (Number(item.otherCost) || 0);
+                map[ym].count++;
+                map[ym].cost += cost;
+                map[ym].sale += sale;
+                map[ym].expense += expense;
+                if (sale > 0) {
+                    map[ym].profit += (sale - cost - expense);
+                }
+            });
+
+            const keys = Object.keys(map).sort().reverse();
+            if (keys.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">集計データがありません</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = keys.map(ym => {
+                const m = map[ym];
+                const avgMargin = m.sale > 0 ? ((m.profit / m.sale) * 100).toFixed(1) + '%' : '-';
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(ym)}</td>
+                        <td class="px-4 py-3 text-right tabular-nums">${m.count} 件</td>
+                        <td class="px-4 py-3 text-right tabular-nums">${formatYen(m.cost)}</td>
+                        <td class="px-4 py-3 text-right tabular-nums font-medium">${formatYen(m.sale)}</td>
+                        <td class="px-4 py-3 text-right tabular-nums text-slate-600">${formatYen(m.expense)}</td>
+                        <td class="px-4 py-3 text-right tabular-nums font-bold ${m.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${formatYen(m.profit)}</td>
+                        <td class="px-4 py-3 text-right tabular-nums text-slate-600">${avgMargin}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // タブ切り替え
+        window.switchTab = function (tab) {
+            document.getElementById('panel-list').classList.toggle('hidden', tab !== 'list');
+            document.getElementById('panel-ai').classList.toggle('hidden', tab !== 'ai');
+            document.getElementById('panel-monthly').classList.toggle('hidden', tab !== 'monthly');
+
+            ['list', 'ai', 'monthly'].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                if (t === tab) {
+                    btn.className = "tab-btn px-4 py-2 text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition flex items-center gap-1.5";
+                } else {
+                    btn.className = "tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5";
+                }
+            });
+        };
+
+        // 次の管理番号を自動採番
+        function generateNextCode() {
+            let maxNum = 0;
+            inventoryItems.forEach(item => {
+                const match = (item.code || '').match(/(\d+)$/);
+                if (match) {
+                    const n = parseInt(match[1], 10);
+                    if (n > maxNum) maxNum = n;
+                }
+            });
+            return `ITEM-${String(maxNum + 1).padStart(3, '0')}`;
+        }
+
+        // モーダル操作
+        window.openItemModal = function (prefill = null) {
+            document.getElementById('item-form').reset();
+            document.getElementById('field-doc-id').value = '';
+            document.getElementById('modal-title').textContent = prefill ? 'AI抽出結果の確認・登録' : '在庫を新規登録';
+            document.getElementById('save-item-btn').textContent = '在庫に追加';
+            document.getElementById('modal-delete-btn').classList.add('hidden');
+            document.getElementById('field-code').value = generateNextCode();
+
+            if (prefill) {
+                if (prefill.name) document.getElementById('field-name').value = prefill.name;
+                if (prefill.costPrice) {
+                    document.getElementById('field-cost').value = prefill.costPrice;
+                    if (prefill.date) document.getElementById('field-purchase-date').value = prefill.date;
+                    if (prefill.source) document.getElementById('field-source').value = prefill.source;
+                }
+                if (prefill.salePrice) {
+                    document.getElementById('field-sale').value = prefill.salePrice;
+                    document.getElementById('field-status').value = '売却済';
+                    if (prefill.date) document.getElementById('field-sale-date').value = prefill.date;
+                    if (prefill.platform) document.getElementById('field-platform').value = prefill.platform;
+                }
+                if (prefill.fee) document.getElementById('field-fee').value = prefill.fee;
+                if (prefill.shipping) document.getElementById('field-shipping').value = prefill.shipping;
+                if (prefill.notes) document.getElementById('field-notes').value = prefill.notes;
+            } else {
+                const today = new Date().toISOString().split('T')[0];
+                document.getElementById('field-purchase-date').value = today;
+            }
+
+            updateLiveProfitPreview();
+            const modal = document.getElementById('item-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        };
+
+        window.openEditModal = function (id) {
+            const item = inventoryItems.find(i => i.id === id);
+            if (!item) return;
+
+            document.getElementById('field-doc-id').value = item.id;
+            document.getElementById('modal-title').textContent = '在庫データの編集';
+            document.getElementById('save-item-btn').textContent = '変更を保存';
+            document.getElementById('modal-delete-btn').classList.remove('hidden');
+
+            document.getElementById('field-code').value = item.code || '';
+            document.getElementById('field-name').value = item.name || '';
+            document.getElementById('field-status').value = item.status || '出品前';
+            document.getElementById('field-purchase-date').value = item.purchaseDate || '';
+            document.getElementById('field-source').value = item.source || '';
+            document.getElementById('field-cost').value = item.cost || 0;
+            document.getElementById('field-platform').value = item.platform || '';
+            document.getElementById('field-sale-date').value = item.saleDate || '';
+            document.getElementById('field-sale').value = item.sale || 0;
+            document.getElementById('field-fee').value = item.fee || 0;
+            document.getElementById('field-shipping').value = item.shipping || 0;
+            document.getElementById('field-other-cost').value = item.otherCost || 0;
+            document.getElementById('field-notes').value = item.notes || '';
+
+            updateLiveProfitPreview();
+            const modal = document.getElementById('item-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        };
+
+        window.closeItemModal = function () {
+            const modal = document.getElementById('item-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        window.updateLiveProfitPreview = function () {
+            const cost = Number(document.getElementById('field-cost').value) || 0;
+            const sale = Number(document.getElementById('field-sale').value) || 0;
+            const fee = Number(document.getElementById('field-fee').value) || 0;
+            const shipping = Number(document.getElementById('field-shipping').value) || 0;
+            const other = Number(document.getElementById('field-other-cost').value) || 0;
+            const profit = sale - cost - fee - shipping - other;
+            const margin = sale > 0 ? (profit / sale) * 100 : 0;
+
+            const profitEl = document.getElementById('live-profit-val');
+            profitEl.textContent = formatYen(profit);
+            profitEl.className = `text-base font-bold ${profit < 0 ? 'text-rose-600' : (sale > 0 ? 'text-emerald-700' : 'text-slate-900')}`;
+            document.getElementById('live-margin-val').textContent = `(${margin.toFixed(1)}%)`;
+        };
+
+        // 保存（新規・更新）
+        window.saveItem = async function (e) {
+            e.preventDefault();
+            const docId = document.getElementById('field-doc-id').value;
+            const data = {
+                code: document.getElementById('field-code').value.trim(),
+                name: document.getElementById('field-name').value.trim(),
+                status: document.getElementById('field-status').value,
+                purchaseDate: document.getElementById('field-purchase-date').value,
+                source: document.getElementById('field-source').value.trim(),
+                cost: Number(document.getElementById('field-cost').value) || 0,
+                platform: document.getElementById('field-platform').value,
+                saleDate: document.getElementById('field-sale-date').value,
+                sale: Number(document.getElementById('field-sale').value) || 0,
+                fee: Number(document.getElementById('field-fee').value) || 0,
+                shipping: Number(document.getElementById('field-shipping').value) || 0,
+                otherCost: Number(document.getElementById('field-other-cost').value) || 0,
+                notes: document.getElementById('field-notes').value.trim(),
+                updatedAt: new Date().toISOString()
+            };
+
+            try {
+                if (db && currentUser) {
+                    if (docId) {
+                        await updateDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, collectionName, docId), data);
+                        showToast("在庫データを更新しました", "success");
+                    } else {
+                        await addDoc(getCollectionRef(), data);
+                        showToast("新しい在庫を追加しました", "success");
+                    }
+                } else {
+                    if (docId) {
+                        const idx = inventoryItems.findIndex(i => i.id === docId);
+                        if (idx !== -1) inventoryItems[idx] = { id: docId, ...data };
+                    } else {
+                        inventoryItems.push({ id: `local-${Date.now()}`, ...data });
+                    }
+                    renderAll();
+                    showToast("在庫を保存しました（一時モード）", "success");
+                }
+                closeItemModal();
+                switchTab('list');
+            } catch (err) {
+                console.error("保存エラー:", err);
+                showToast("保存に失敗しました", "error");
+            }
+        };
+
+        // 削除確認
+        window.confirmDelete = function (id) {
+            pendingDeleteId = id;
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.requestDeleteCurrentItem = function () {
+            const id = document.getElementById('field-doc-id').value;
+            if (id) confirmDelete(id);
+        };
+
+        document.getElementById('confirm-cancel-btn').onclick = () => {
+            pendingDeleteId = null;
+            document.getElementById('confirm-modal').classList.add('hidden');
+            document.getElementById('confirm-modal').classList.remove('flex');
+        };
+
+        document.getElementById('confirm-ok-btn').onclick = async () => {
+            if (!pendingDeleteId) return;
+            try {
+                if (db && currentUser) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, collectionName, pendingDeleteId));
+                } else {
+                    inventoryItems = inventoryItems.filter(i => i.id !== pendingDeleteId);
+                    renderAll();
+                }
+                showToast("在庫データを削除しました", "success");
+                closeItemModal();
+            } catch (err) {
+                console.error("削除エラー:", err);
+                showToast("削除に失敗しました", "error");
+            } finally {
+                pendingDeleteId = null;
+                document.getElementById('confirm-modal').classList.add('hidden');
+                document.getElementById('confirm-modal').classList.remove('flex');
+            }
+        };
+
+        // 画像ドロップゾーン設定
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('drop-zone');
+            const input = document.getElementById('ai-image-input');
+
+            dropZone.addEventListener('click', () => input.click());
+            input.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
+            });
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40');
+            });
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) handleImageFile(e.dataTransfer.files[0]);
+            });
+        }
+
+        function handleImageFile(file) {
+            if (!file.type.startsWith('image/')) {
+                showToast("画像ファイルを選択してください", "error");
+                return;
+            }
+            selectedImageMime = file.type;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const dataUrl = e.target.result;
+                selectedImageBase64 = dataUrl.split(',')[1];
+                document.getElementById('upload-preview-img').src = dataUrl;
+                document.getElementById('upload-placeholder').classList.add('hidden');
+                document.getElementById('upload-preview-wrap').classList.remove('hidden');
+                document.getElementById('upload-preview-wrap').classList.add('flex');
+                document.getElementById('ai-analyze-btn').disabled = false;
+                document.getElementById('ai-status-text').textContent = "準備完了！「AIで画像から自動入力」を押してください";
+            };
+            reader.readAsDataURL(file);
+        }
+
+        window.clearSelectedImage = function (e) {
+            e.stopPropagation();
+            selectedImageBase64 = null;
+            document.getElementById('ai-image-input').value = '';
+            document.getElementById('upload-placeholder').classList.remove('hidden');
+            document.getElementById('upload-preview-wrap').classList.add('hidden');
+            document.getElementById('upload-preview-wrap').classList.remove('flex');
+            document.getElementById('ai-analyze-btn').disabled = true;
+            document.getElementById('ai-status-text').textContent = "まずは画像を選択してください";
+        };
+
+        // Gemini API 画像解析
+        window.analyzeImageWithAI = async function () {
+            if (!selectedImageBase64) return;
+            const btn = document.getElementById('ai-analyze-btn');
+            const btnText = document.getElementById('ai-btn-text');
+            const statusText = document.getElementById('ai-status-text');
+
+            btn.disabled = true;
+            btnText.textContent = "AIで解析中...";
+            statusText.textContent = "画像から商品名・金額・送料などを読み取っています...";
+
+            const prompt = `この画像は物販の「レシート」「商品の写真」「メルカリ・ヤフオク等の取引画面スクリーンショット」のいずれかです。
+画像から読み取れる情報を抽出し、以下のJSON形式のみで返してください。読み取れない項目は null または空文字にしてください。
+日付は YYYY-MM-DD 形式にしてください。platformは「メルカリ」「ヤフオク」「その他」のいずれかにしてください。
+
+{
+  "name": "商品名",
+  "date": "YYYY-MM-DD",
+  "costPrice": 0,
+  "salePrice": 0,
+  "fee": 0,
+  "shipping": 0,
+  "source": "仕入先店舗名など",
+  "platform": "メルカリ",
+  "notes": "状態や補足メモ"
+}`;
+
+            try {
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: selectedImageMime,
+                                    data: selectedImageBase64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json"
+                    }
+                };
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`APIエラー (${response.status})`);
+                }
+
+                const result = await response.json();
+                const jsonText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!jsonText) throw new Error("解析結果が空でした");
+
+                const parsed = JSON.parse(jsonText);
+                statusText.textContent = "抽出完了！確認画面を開きました。";
+                showToast("AIで画像を読み取りました。内容を確認して保存してください。", "success");
+                openItemModal(parsed);
+            } catch (err) {
+                console.error("AI解析エラー:", err);
+                statusText.textContent = "解析に失敗しました。手動入力または別の画像でお試しください。";
+                showToast("画像のAI解析に失敗しました。", "error");
+            } finally {
+                btn.disabled = false;
+                btnText.textContent = "AIで画像から自動入力";
+            }
+        };
+
+        // 印刷
+        window.handlePrint = function () {
+            document.getElementById('print-date').textContent = new Date().toLocaleDateString('ja-JP');
+            switchTab('list');
+            setTimeout(() => {
+                window.print();
+            }, 100);
+        };
+
+        // CSVエクスポート（UTF-8 BOM付き）
+        window.exportCSV = function () {
+            const headers = [
+                '管理番号', 'ステータス', '商品名', '仕入日', '仕入先', '仕入額(円)',
+                '販売先', '販売日', '販売額(円)', '販売手数料(円)', '送料(円)', 'その他経費(円)',
+                '利益(円)', '利益率(%)', '保管場所・メモ'
+            ];
+            const rows = inventoryItems.map(item => {
+                const { profit, margin } = calcProfit(item);
+                const hasSale = (Number(item.sale) || 0) > 0;
+                return [
+                    item.code || '', item.status || '', item.name || '', item.purchaseDate || '',
+                    item.source || '', item.cost || 0, item.platform || '', item.saleDate || '',
+                    item.sale || 0, item.fee || 0, item.shipping || 0, item.otherCost || 0,
+                    hasSale ? profit : 0, hasSale ? margin.toFixed(1) : '0.0', item.notes || ''
+                ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+            });
+
+            const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `物販在庫管理_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("CSVファイルを出力しました", "success");
+        };
+
+        // ユーティリティ
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bg = type === 'success' ? 'bg-emerald-600' : (type === 'error' ? 'bg-rose-600' : 'bg-slate-800');
+            toast.className = `${bg} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg pointer-events-auto transition-all duration-300`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-8px]');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
